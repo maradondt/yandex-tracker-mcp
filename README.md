@@ -2,8 +2,8 @@
 
 > **About this fork.** This is a personal fork of [aikts/yandex-tracker-mcp](https://github.com/aikts/yandex-tracker-mcp).
 > It exists for one tool: `issue_get_attachment_content` from upstream PR
-> [#59](https://github.com/aikts/yandex-tracker-mcp/pull/59), which returns an issue attachment
-> (an image as image content) so an AI assistant can see bug screenshots. The PR is not merged upstream yet.
+> [#59](https://github.com/aikts/yandex-tracker-mcp/pull/59), which returns the content of any issue
+> attachment: images as image content, text as text, other files as base64. The PR is not merged upstream yet.
 >
 > - Differences from upstream: only PR #59, merged into `main`.
 > - Usage: the MCP server is started from a pinned commit of this fork:
