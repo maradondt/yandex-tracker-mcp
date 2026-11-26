@@ -1,5 +1,16 @@
 # Yandex Tracker MCP Server
 
+> **About this fork.** This is a personal fork of [aikts/yandex-tracker-mcp](https://github.com/aikts/yandex-tracker-mcp).
+> It exists for one tool: `issue_get_attachment_content` from upstream PR
+> [#59](https://github.com/aikts/yandex-tracker-mcp/pull/59), which returns an issue attachment
+> (an image as image content) so an AI assistant can see bug screenshots. The PR is not merged upstream yet.
+>
+> - Differences from upstream: only PR #59, merged into `main`.
+> - Usage: the MCP server is started from a pinned commit of this fork:
+>   `uvx --from git+https://github.com/maradondt/yandex-tracker-mcp@<sha> yandex-tracker-mcp`.
+> - Updating: `git fetch upstream && git merge upstream/main`, run the tests, push, then bump the pinned `<sha>` in the MCP config.
+> - Retiring: once PR #59 (or an equivalent tool) lands upstream, switch back to `uvx yandex-tracker-mcp@latest` and archive this fork.
+
 ![PyPI - Version](https://img.shields.io/pypi/v/yandex-tracker-mcp)
 ![Test Workflow](https://github.com/aikts/yandex-tracker-mcp/actions/workflows/test.yml/badge.svg?branch=main)
 ![Release Workflow](https://github.com/aikts/yandex-tracker-mcp/actions/workflows/release.yml/badge.svg?branch=main)
