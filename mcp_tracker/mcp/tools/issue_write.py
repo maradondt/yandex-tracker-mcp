@@ -1,6 +1,8 @@
 """Issue write MCP tools (conditionally registered based on read-only mode)."""
 
+import asyncio
 import datetime
+from pathlib import Path
 from typing import Annotated, Any
 
 from mcp.server import FastMCP
@@ -33,6 +35,7 @@ from mcp_tracker.mcp.params import (
 from mcp_tracker.mcp.tools._access import check_issue_access, check_queue_access
 from mcp_tracker.mcp.utils import get_yandex_auth
 from mcp_tracker.settings import Settings
+from mcp_tracker.tracker.custom.errors import AttachmentTooLarge
 from mcp_tracker.tracker.proto.types.inputs import (
     IssuePriorityRef,
     IssueTypeRef,
@@ -40,6 +43,7 @@ from mcp_tracker.tracker.proto.types.inputs import (
 from mcp_tracker.tracker.proto.types.issues import (
     ChecklistItem,
     Issue,
+    IssueAttachment,
     IssueComment,
     IssueLink,
     IssueLinkRelationship,
@@ -790,5 +794,77 @@ def register_issue_write_tools(settings: Settings, mcp: FastMCP[Any]) -> None:
         return await ctx.request_context.lifespan_context.issues.issue_delete_checklist_item(
             issue_id,
             checklist_item_id,
+            auth=get_yandex_auth(ctx),
+        )
+
+    # The path is read on the machine the server runs on. Under stdio that is the
+    # caller's own machine; over HTTP it would hand any file on the server's disk
+    # to whoever can call the tool, so the tool does not exist there.
+    if settings.transport == "stdio":
+        register_issue_attachment_upload_tool(settings, mcp)
+
+
+def _read_upload(file_path: str, max_bytes: int) -> tuple[str, bytes]:
+    """Read a local file for upload, refusing what cannot or should not be sent."""
+    path = Path(file_path).expanduser()
+    if not path.is_absolute():
+        raise TrackerError(
+            f"`{file_path}` is not an absolute path; the server's working "
+            "directory is not the caller's."
+        )
+    if not path.is_file():
+        raise TrackerError(f"`{file_path}` does not exist or is not a regular file.")
+    size = path.stat().st_size
+    if size > max_bytes:
+        raise AttachmentTooLarge(path.name, max_bytes, size)
+    data = path.read_bytes()
+    # The file may have grown between the stat and the read.
+    if len(data) > max_bytes:
+        raise AttachmentTooLarge(path.name, max_bytes, len(data))
+    return path.name, data
+
+
+def register_issue_attachment_upload_tool(
+    settings: Settings, mcp: FastMCP[Any]
+) -> None:
+    """Register issue_add_attachment (stdio transport only)."""
+
+    @mcp.tool(
+        title="Add Issue Attachment",
+        description=(
+            "Upload a local file as an attachment (вложение) to a Yandex Tracker "
+            "issue and return its metadata. The path is read on the machine the "
+            "server runs on; files over TRACKER_ATTACHMENT_MAX_BYTES are refused."
+        ),
+        annotations=ToolAnnotations(readOnlyHint=False),
+    )
+    async def issue_add_attachment(
+        ctx: Context[Any, AppContext],
+        issue_id: IssueID,
+        file_path: Annotated[
+            str,
+            Field(
+                description="Absolute path to the file, for example "
+                "'/Users/me/Desktop/screenshot.png'.",
+            ),
+        ],
+        file_name: Annotated[
+            str | None,
+            Field(
+                description="Name to store the attachment under. "
+                "Default: the file's own name.",
+            ),
+        ] = None,
+    ) -> IssueAttachment:
+        check_issue_access(settings, issue_id, write=True)
+
+        own_name, data = await asyncio.to_thread(
+            _read_upload, file_path, settings.tracker_attachment_max_bytes
+        )
+
+        return await ctx.request_context.lifespan_context.issues.issue_add_attachment(
+            issue_id,
+            file_name=file_name or own_name,
+            data=data,
             auth=get_yandex_auth(ctx),
         )

@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -7,8 +8,10 @@ import pytest
 from mcp.client.session import ClientSession
 from mcp.server import FastMCP
 from mcp.shared.context import RequestContext
-from mcp.types import ElicitRequestParams, ElicitResult
+from mcp.types import ElicitRequestParams, ElicitResult, TextContent
 
+from mcp_tracker.mcp.context import AppContext
+from mcp_tracker.mcp.server import create_mcp_server
 from mcp_tracker.tracker.proto.types.inputs import (
     IssueComponentRef,
     IssueFollowerRef,
@@ -16,12 +19,18 @@ from mcp_tracker.tracker.proto.types.inputs import (
 from mcp_tracker.tracker.proto.types.issues import (
     ChecklistItem,
     Issue,
+    IssueAttachment,
     IssueComment,
     IssueLink,
     IssueTransition,
     Worklog,
 )
-from tests.mcp.conftest import get_tool_result_content, safe_client_session
+from tests.mcp.conftest import (
+    create_test_settings,
+    get_tool_result_content,
+    make_test_lifespan,
+    safe_client_session,
+)
 
 
 def _elicitation_callback(result: ElicitResult):
@@ -975,6 +984,152 @@ class TestIssueMoveToQueue:
 
         assert result.isError
         mock_issues_protocol.issue_move.assert_not_called()
+
+
+class TestIssueAddAttachment:
+    @pytest.fixture
+    def upload_file(self, tmp_path: Path) -> Path:
+        path = tmp_path / "report.png"
+        path.write_bytes(b"hello")
+        return path
+
+    async def test_uploads_the_file(
+        self,
+        client_session: ClientSession,
+        mock_issues_protocol: AsyncMock,
+        sample_attachment: IssueAttachment,
+        upload_file: Path,
+    ) -> None:
+        mock_issues_protocol.issue_add_attachment.return_value = sample_attachment
+
+        result = await client_session.call_tool(
+            "issue_add_attachment",
+            {"issue_id": "TEST-123", "file_path": str(upload_file)},
+        )
+
+        assert not result.isError
+        content = get_tool_result_content(result)
+        assert content["id"] == sample_attachment.id
+        mock_issues_protocol.issue_add_attachment.assert_called_once()
+        call_args = mock_issues_protocol.issue_add_attachment.call_args
+        assert call_args.args == ("TEST-123",)
+        assert call_args.kwargs["file_name"] == "report.png"
+        assert call_args.kwargs["data"] == b"hello"
+
+    async def test_file_name_overrides_the_files_own_name(
+        self,
+        client_session: ClientSession,
+        mock_issues_protocol: AsyncMock,
+        sample_attachment: IssueAttachment,
+        upload_file: Path,
+    ) -> None:
+        mock_issues_protocol.issue_add_attachment.return_value = sample_attachment
+
+        result = await client_session.call_tool(
+            "issue_add_attachment",
+            {
+                "issue_id": "TEST-123",
+                "file_path": str(upload_file),
+                "file_name": "screenshot.png",
+            },
+        )
+
+        assert not result.isError
+        call_args = mock_issues_protocol.issue_add_attachment.call_args
+        assert call_args.kwargs["file_name"] == "screenshot.png"
+
+    @pytest.mark.parametrize(
+        ("file_path", "message"),
+        [
+            ("report.png", "not an absolute path"),
+            ("/nonexistent/report.png", "does not exist"),
+            ("/", "not a regular file"),
+        ],
+    )
+    async def test_refuses_a_path_that_is_not_a_readable_file(
+        self,
+        client_session: ClientSession,
+        mock_issues_protocol: AsyncMock,
+        file_path: str,
+        message: str,
+    ) -> None:
+        result = await client_session.call_tool(
+            "issue_add_attachment",
+            {"issue_id": "TEST-123", "file_path": file_path},
+        )
+
+        assert result.isError
+        assert isinstance(result.content[0], TextContent)
+        assert message in result.content[0].text
+        mock_issues_protocol.issue_add_attachment.assert_not_called()
+
+    async def test_refuses_a_file_over_the_size_limit(
+        self,
+        mock_app_context: AppContext,
+        mock_issues_protocol: AsyncMock,
+        upload_file: Path,
+    ) -> None:
+        settings = create_test_settings().model_copy(
+            update={"tracker_attachment_max_bytes": 4}
+        )
+        server = create_mcp_server(
+            settings=settings, lifespan=make_test_lifespan(mock_app_context)
+        )
+
+        async with safe_client_session(server) as session:
+            result = await session.call_tool(
+                "issue_add_attachment",
+                {"issue_id": "TEST-123", "file_path": str(upload_file)},
+            )
+
+        assert result.isError
+        assert isinstance(result.content[0], TextContent)
+        assert "TRACKER_ATTACHMENT_MAX_BYTES" in result.content[0].text
+        mock_issues_protocol.issue_add_attachment.assert_not_called()
+
+    async def test_restricted_queue_raises_error(
+        self,
+        client_session_with_limits: ClientSession,
+        mock_issues_protocol: AsyncMock,
+        upload_file: Path,
+    ) -> None:
+        result = await client_session_with_limits.call_tool(
+            "issue_add_attachment",
+            {"issue_id": "RESTRICTED-1", "file_path": str(upload_file)},
+        )
+
+        assert result.isError
+        mock_issues_protocol.issue_add_attachment.assert_not_called()
+
+    async def test_read_only_queue_raises_error(
+        self,
+        client_session_with_read_only_queues: ClientSession,
+        mock_issues_protocol: AsyncMock,
+        upload_file: Path,
+    ) -> None:
+        result = await client_session_with_read_only_queues.call_tool(
+            "issue_add_attachment",
+            {"issue_id": "READONLY-1", "file_path": str(upload_file)},
+        )
+
+        assert result.isError
+        mock_issues_protocol.issue_add_attachment.assert_not_called()
+
+    @pytest.mark.parametrize("transport", ["sse", "streamable-http"])
+    async def test_not_registered_over_http(
+        self, mock_app_context: AppContext, transport: str
+    ) -> None:
+        settings = create_test_settings().model_copy(update={"transport": transport})
+        server = create_mcp_server(
+            settings=settings, lifespan=make_test_lifespan(mock_app_context)
+        )
+
+        async with safe_client_session(server) as session:
+            tools = await session.list_tools()
+
+        names = {tool.name for tool in tools.tools}
+        assert "issue_add_attachment" not in names
+        assert "issue_add_comment" in names
 
 
 class TestPerQueueReadOnlyAccess:

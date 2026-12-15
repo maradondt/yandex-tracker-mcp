@@ -28,7 +28,7 @@ class AttachmentTooLarge(YandexTrackerError):
     def __init__(self, name: str, limit: int, size: int | None = None):
         shown = f"{size} bytes" if size is not None else "larger than the limit"
         super().__init__(
-            f"Attachment '{name}' is {shown}, over the {limit}-byte download limit "
+            f"Attachment '{name}' is {shown}, over the {limit}-byte attachment size limit "
             "(TRACKER_ATTACHMENT_MAX_BYTES)."
         )
         self.name = name

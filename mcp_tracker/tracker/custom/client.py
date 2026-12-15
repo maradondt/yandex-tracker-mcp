@@ -1,6 +1,7 @@
 import asyncio
 import datetime
 import logging
+import mimetypes
 import random
 import re
 import time
@@ -13,7 +14,7 @@ from urllib.parse import quote
 
 import jwt
 import yandexcloud
-from aiohttp import ClientResponse, ClientSession, ClientTimeout
+from aiohttp import ClientResponse, ClientSession, ClientTimeout, FormData
 from pydantic import BaseModel, Field, RootModel
 from yandex.cloud.iam.v1.iam_token_service_pb2 import CreateIamTokenRequest
 from yandex.cloud.iam.v1.iam_token_service_pb2_grpc import IamTokenServiceStub
@@ -428,6 +429,7 @@ class TrackerClient(
         auth: YandexAuth | None,
         params: Mapping[str, Any] | None = None,
         json: Any = None,
+        data: FormData | None = None,
         not_found: YandexTrackerError | None = None,
         conflict: YandexTrackerError | None = None,
         allow_statuses: Collection[int] = (),
@@ -446,6 +448,9 @@ class TrackerClient(
 
         `allow_statuses` hands a status back to the caller instead of raising -
         for the one method that answers a 404 with `None` rather than an error.
+
+        `data` is a multipart body (a file upload) and goes instead of `json`;
+        aiohttp sets the multipart `Content-Type` with its boundary itself.
         """
         # Built before the `try`: the service account's IAM fetch is not a
         # Tracker request and must not be reported as one timing out.
@@ -453,7 +458,7 @@ class TrackerClient(
 
         try:
             async with self._session.request(
-                method, url, headers=headers, params=params, json=json
+                method, url, headers=headers, params=params, json=json, data=data
             ) as response:
                 if response.status not in allow_statuses:
                     if not_found is not None and response.status == 404:
@@ -478,6 +483,7 @@ class TrackerClient(
         auth: YandexAuth | None,
         params: Mapping[str, Any] | None = None,
         json: Any = None,
+        data: FormData | None = None,
         not_found: YandexTrackerError | None = None,
         conflict: YandexTrackerError | None = None,
     ) -> bytes:
@@ -488,6 +494,7 @@ class TrackerClient(
             auth=auth,
             params=params,
             json=json,
+            data=data,
             not_found=not_found,
             conflict=conflict,
         ) as response:
@@ -1100,6 +1107,38 @@ class TrackerClient(
 
         return AttachmentContent(
             name=attachment.name, mimetype=mimetype, data=bytes(data)
+        )
+
+    async def issue_add_attachment(
+        self,
+        issue_id: str,
+        *,
+        file_name: str,
+        data: bytes,
+        auth: YandexAuth | None = None,
+    ) -> IssueAttachment:
+        if not ISSUE_KEY_PATTERN.fullmatch(issue_id):
+            raise IssueNotFound(issue_id)
+
+        form = FormData()
+        form.add_field(
+            "file",
+            data,
+            filename=file_name,
+            content_type=mimetypes.guess_type(file_name)[0]
+            or "application/octet-stream",
+        )
+        # The multipart part carries the name too, but the query parameter is the
+        # documented way to name the stored file, and it survives non-ASCII names.
+        return IssueAttachment.model_validate_json(
+            await self._read(
+                "POST",
+                f"v3/issues/{issue_id}/attachments",
+                auth=auth,
+                params={"filename": file_name},
+                data=form,
+                not_found=IssueNotFound(issue_id),
+            )
         )
 
     async def users_list(

@@ -139,6 +139,14 @@ class IssueProtocol(Protocol):
         max_bytes: int,
         auth: YandexAuth | None = None,
     ) -> AttachmentContent: ...
+    async def issue_add_attachment(
+        self,
+        issue_id: str,
+        *,
+        file_name: str,
+        data: bytes,
+        auth: YandexAuth | None = None,
+    ) -> IssueAttachment: ...
     async def issues_count(
         self, query: str, *, auth: YandexAuth | None = None
     ) -> int: ...

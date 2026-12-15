@@ -1,15 +1,19 @@
 # Yandex Tracker MCP Server
 
 > **About this fork.** This is a personal fork of [aikts/yandex-tracker-mcp](https://github.com/aikts/yandex-tracker-mcp).
-> It exists for one tool: `issue_get_attachment_content` from upstream PR
-> [#59](https://github.com/aikts/yandex-tracker-mcp/pull/59), which returns the content of any issue
-> attachment: images as image content, text as text, other files as base64. The PR is not merged upstream yet.
+> It exists for two attachment tools:
 >
-> - Differences from upstream: only PR #59, merged into `main`.
+> - `issue_get_attachment_content` from upstream PR [#59](https://github.com/aikts/yandex-tracker-mcp/pull/59),
+>   which returns the content of any issue attachment: images as image content, text as text, other files as
+>   base64. The PR is not merged upstream yet.
+> - `issue_add_attachment`, which uploads a local file to an issue's attachments (stdio transport only).
+>   Fork-only so far.
+>
+> - Differences from upstream: PR #59 and `issue_add_attachment`, both merged into `main`.
 > - Usage: the MCP server is started from a pinned commit of this fork:
 >   `uvx --from git+https://github.com/maradondt/yandex-tracker-mcp@<sha> yandex-tracker-mcp`.
 > - Updating: `git fetch upstream && git merge upstream/main`, run the tests, push, then bump the pinned `<sha>` in the MCP config.
-> - Retiring: once PR #59 (or an equivalent tool) lands upstream, switch back to `uvx yandex-tracker-mcp@latest` and archive this fork.
+> - Retiring: once both tools (or equivalents) land upstream, switch back to `uvx yandex-tracker-mcp@latest` and archive this fork.
 
 ![PyPI - Version](https://img.shields.io/pypi/v/yandex-tracker-mcp)
 ![Test Workflow](https://github.com/aikts/yandex-tracker-mcp/actions/workflows/test.yml/badge.svg?branch=main)
@@ -635,6 +639,7 @@ These four are organization-wide. A queue may accept only some of the values the
 | `issue_delete_worklog` | Delete a worklog entry | `issue_id`, `worklog_id` |
 | `issue_get_attachments` | Attachment metadata | `issue_id`, `fields` |
 | `issue_get_attachment_content` | Download one attachment: images and text inline, any other file as a base64 resource; refuses files over `TRACKER_ATTACHMENT_MAX_BYTES` | `issue_id`, `attachment_id` (from `issue_get_attachments`) |
+| `issue_add_attachment` | Upload a local file to the issue's attachments, returning its metadata; registered only on the stdio transport, refuses files over `TRACKER_ATTACHMENT_MAX_BYTES` | `issue_id`, `file_path` (absolute, on the server's machine), `file_name` |
 | `issue_get_checklist` | The checklist, with the item ids the write tools need | `issue_id` |
 | `issue_add_checklist_items` | Append items in order, creating the checklist if there is none | `issue_id`, `items` (`text`, `checked`, `assignee`, `deadline`) |
 | `issue_update_checklist_item` | Change one item; the fields you omit keep their value | `issue_id`, `checklist_item_id`, `text`, `checked`, `assignee`, `deadline`, `clear_assignee`, `clear_deadline` |
@@ -1024,7 +1029,7 @@ TRACKER_ORG_ID=your_org_id                # For Yandex 360 organizations
 # API Configuration (optional)
 TRACKER_API_BASE_URL=https://api.tracker.yandex.net  # Default: https://api.tracker.yandex.net
 TRACKER_API_TIMEOUT=10                    # Default: 10 - Per-request timeout in seconds for Tracker API calls
-TRACKER_ATTACHMENT_MAX_BYTES=10485760     # Default: 10485760 (10 MiB) - Largest attachment issue_get_attachment_content downloads
+TRACKER_ATTACHMENT_MAX_BYTES=10485760     # Default: 10485760 (10 MiB) - Largest attachment issue_get_attachment_content downloads and issue_add_attachment uploads
 
 # Security - Restrict access to specific queues (optional)
 TRACKER_LIMIT_QUEUES=PROJ1,PROJ2,DEV      # Comma-separated queue keys - allow-list of accessible queues
