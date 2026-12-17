@@ -348,6 +348,18 @@ def make_cached_protocols(
                 issue_id, attachment_id, max_bytes=max_bytes, auth=auth
             )
 
+        async def issue_add_attachment(
+            self,
+            issue_id: str,
+            *,
+            file_name: str,
+            data: bytes,
+            auth: YandexAuth | None = None,
+        ) -> IssueAttachment:
+            return await self._original.issue_add_attachment(
+                issue_id, file_name=file_name, data=data, auth=auth
+            )
+
         @cached(**cache_config)
         async def issues_count(
             self, query: str, *, auth: YandexAuth | None = None

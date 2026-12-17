@@ -158,6 +158,26 @@ class TestCachingIssuesProtocol:
         mock_original.issue_get_attachments.assert_called_once_with("TEST-1", auth=None)
         assert result == mock_original.issue_get_attachments.return_value
 
+    async def test_issue_add_attachment_is_not_cached(
+        self, caching_issues_protocol: Any, mock_original: AsyncMock
+    ) -> None:
+        mock_original.issue_add_attachment.return_value = IssueAttachment(
+            id="att-2", name="report.png"
+        )
+
+        await caching_issues_protocol.issue_add_attachment(
+            "TEST-1", file_name="report.png", data=b"hello"
+        )
+        result = await caching_issues_protocol.issue_add_attachment(
+            "TEST-1", file_name="report.png", data=b"hello"
+        )
+
+        assert mock_original.issue_add_attachment.call_count == 2
+        mock_original.issue_add_attachment.assert_called_with(
+            "TEST-1", file_name="report.png", data=b"hello", auth=None
+        )
+        assert result == mock_original.issue_add_attachment.return_value
+
     async def test_issues_count_calls_original(
         self,
         caching_issues_protocol: Any,

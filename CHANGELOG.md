@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Features
 
 - **`issue_get_attachment_content`** — downloads an issue attachment: images and text come back inline, any other file as a base64 resource, capped by `TRACKER_ATTACHMENT_MAX_BYTES` (10 MiB by default); `issue_get_attachments` only ever returned a link that needs the server's credentials
+- **`issue_add_attachment`** — uploads a local file to an issue's attachments, up to `TRACKER_ATTACHMENT_MAX_BYTES`; registered only on the stdio transport, where the path is on the caller's own machine
 
 ## [0.10.0] - 2026-09-06
 

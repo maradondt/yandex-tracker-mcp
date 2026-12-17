@@ -65,6 +65,7 @@ ENTITY_READ_ONLY_TOOL_NAMES = [
 
 # Write tool names - only registered when not in read-only mode
 WRITE_TOOL_NAMES = [
+    "issue_add_attachment",
     "queue_create_version",
     "component_create",
     "component_update",
